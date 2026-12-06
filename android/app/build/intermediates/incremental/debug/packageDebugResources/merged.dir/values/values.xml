@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent">#A855F7</color>
+    <color name="background">#09090D</color>
+    <color name="ic_launcher_background">#09090D</color>
+    <string name="app_name">LALUSiC</string>
+    <string name="playback_channel_description">Controls for the currently playing track</string>
+    <string name="playback_channel_name">Playback</string>
+    <style name="Theme.LALUSiC" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>
