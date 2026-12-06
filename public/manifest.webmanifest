@@ -1,0 +1,17 @@
+{
+  "name": "LALUSiC — Offline Music Player",
+  "short_name": "LALUSiC",
+  "description": "Premium offline-first music player for local audio files.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090D",
+  "theme_color": "#09090D",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

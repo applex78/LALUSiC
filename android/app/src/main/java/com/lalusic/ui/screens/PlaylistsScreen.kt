@@ -164,7 +164,8 @@ fun PlaylistDetailScreen(
 ) {
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val playlist = playlists.firstOrNull { it.id == playlistId }
-    val songs by vm.playlistSongs(playlistId).collectAsStateWithLifecycle()
+    val playlistSongsFlow = remember(playlistId) { vm.playlistSongs(playlistId) }
+    val songs by playlistSongsFlow.collectAsStateWithLifecycle()
     val playerState by vm.playerState.collectAsStateWithLifecycle()
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }

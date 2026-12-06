@@ -208,7 +208,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     } else song
                 }
-                val keepIds = merged.map { it.id }
                 dao.insertAll(merged)
                 val aliveList = dao.observeAll().first()
                 val aliveIds = aliveList.map { it.id }
