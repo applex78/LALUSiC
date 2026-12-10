@@ -7,12 +7,13 @@ import {
   FavoritesScreen,
   HomeScreen,
   LibraryScreen,
+  OnlineScreen,
   PlaylistDetailScreen,
   PlaylistsScreen,
   SettingsScreen,
 } from "./screens";
 
-type Tab = "home" | "library" | "playlists" | "favorites" | "settings";
+type Tab = "home" | "library" | "online" | "playlists" | "favorites" | "settings";
 
 const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
   {
@@ -30,6 +31,15 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
     icon: (
       <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
         <path d="M4 4h3v16H4zm5 0h3v16H9zm6.2.3 3 .8-4 15.4-3-.8z" />
+      </svg>
+    ),
+  },
+  {
+    key: "online",
+    label: "Online",
+    icon: (
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+        <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2c1.9 0 3.6.7 5 1.8-1.4.9-3 1.4-5 1.4s-3.6-.5-5-1.4A8 8 0 0 1 12 4zm-7 8c0-1.3.3-2.5.9-3.6 1.9 1.1 4.2 1.7 6.1 1.7s4.2-.6 6.1-1.7c.6 1.1.9 2.3.9 3.6a8 8 0 0 1-4.1 6.9c-.7-1.3-1-2.7-1-4.2 0-1.1.2-2.2.5-3.2-1.4.5-2.9.8-4.4.8s-3-.3-4.4-.8c.3 1 .5 2.1.5 3.2 0 1.5-.3 2.9-1 4.2A8 8 0 0 1 5 12zm7 8a8 8 0 0 1-3.5-.8c.7-1 1.1-2.2 1.1-3.6 0-1-.2-2-.5-2.9-.4.1-.9.1-1.3.1a8 8 0 0 0 0 1.6c0 1.9-.5 3.7-1.4 5.2A8 8 0 0 1 12 20z" />
       </svg>
     ),
   },
@@ -63,7 +73,7 @@ const TABS: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
 ];
 
 function Shell() {
-  const { settings, ready, songs } = useLALusic();
+  const { settings, ready, songs, playbackError, clearPlaybackError } = useLALusic();
   const [tab, setTab] = useState<Tab>("home");
   const [playlistId, setPlaylistId] = useState<string | null>(null);
   const [playerOpen, setPlayerOpen] = useState(false);
@@ -103,10 +113,31 @@ function Shell() {
             <p className="font-semibold text-white/80">LALUSiC</p>
             <p className="mt-1">Web PWA prototype of the native Android app (Kotlin + Compose + Media3).</p>
             <p className="mt-1">Offline-first • no account • no uploads.</p>
+            <p className="mt-1">
+              Online catalogue powered by{" "}
+              <a href="https://audius.co" target="_blank" rel="noreferrer noopener" className="font-semibold text-[var(--accent)] hover:underline">
+                Audius
+              </a>
+              .
+            </p>
           </div>
         </aside>
 
         <main className="min-w-0 flex-1">
+          {playbackError ? (
+            <div className="mb-3 flex items-start gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-100">
+              <span className="flex-1">{playbackError}</span>
+              <button
+                onClick={clearPlaybackError}
+                className="rounded-full p-1 text-red-200/80 hover:bg-white/10"
+                aria-label="Dismiss"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                  <path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 5.7 18.3 4.3 16.9 10.6 10.6 4.3 4.3 5.7 2.9 12 9.2l4.9-4.9z" />
+                </svg>
+              </button>
+            </div>
+          ) : null}
           {playlistId ? (
             <PlaylistDetailScreen playlistId={playlistId} onBack={() => setPlaylistId(null)} />
           ) : tab === "home" ? (
@@ -117,6 +148,8 @@ function Shell() {
             />
           ) : tab === "library" ? (
             <LibraryScreen />
+          ) : tab === "online" ? (
+            <OnlineScreen />
           ) : tab === "playlists" ? (
             <PlaylistsScreen onOpen={(id) => setPlaylistId(id)} />
           ) : tab === "favorites" ? (

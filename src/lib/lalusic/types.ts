@@ -1,3 +1,5 @@
+export type SongSource = "local" | "audius";
+
 export type Song = {
   id: string;
   title: string;
@@ -9,10 +11,19 @@ export type Song = {
   sizeBytes: number;
   artwork?: Blob;
   artworkUrl?: string;
+  artworkUrls?: string[];
   dateAdded: number;
   playCount: number;
   lastPlayedAt?: number;
   isFavorite: boolean;
+  source?: SongSource;
+  audiusId?: string;
+  streamUrl?: string;
+  permalink?: string;
+  artistHandle?: string;
+  genre?: string;
+  mood?: string;
+  onlinePlayCount?: number;
 };
 
 export type Playlist = {

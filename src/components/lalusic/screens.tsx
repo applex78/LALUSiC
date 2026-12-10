@@ -1,8 +1,15 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLALusic } from "./store";
 import { Artwork, EmptyState, Prompt, Section, SongRow, Stat } from "./ui";
+import {
+  audiusSongId,
+  fetchTrendingAudius,
+  searchAudius,
+  trackToSong,
+  type AudiusTrack,
+} from "@/lib/lalusic/audius";
 
 const ACCENTS = [
   { hex: "#A855F7", name: "Purple" },
@@ -369,6 +376,251 @@ export function LibraryScreen() {
   );
 }
 
+export function OnlineScreen() {
+  const { remoteSongs, registerOnlineSongs, playSongs, playShuffled, addToQueue, playNext, toggleFavorite } =
+    useLALusic();
+
+  const [query, setQuery] = useState("");
+  const [tracks, setTracks] = useState<AudiusTrack[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [online, setOnline] = useState(true);
+  const requestRef = useRef(0);
+  const wasOnlineRef = useRef(true);
+
+  const load = useCallback(
+    async (value: string) => {
+      const requestId = requestRef.current + 1;
+      requestRef.current = requestId;
+      setLoading(true);
+      setError(null);
+      try {
+        const result = value.trim()
+          ? await searchAudius(value.trim(), 20)
+          : await fetchTrendingAudius(20);
+        if (requestRef.current !== requestId) return;
+        setTracks(result.tracks);
+        registerOnlineSongs(result.tracks);
+      } catch (cause) {
+        if (requestRef.current !== requestId) return;
+        setTracks([]);
+        setError(
+          cause instanceof Error ? cause.message : "Could not reach the Audius catalogue. Try again shortly."
+        );
+      } finally {
+        if (requestRef.current === requestId) setLoading(false);
+      }
+    },
+    [registerOnlineSongs]
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void load(query);
+    }, query.trim() ? 400 : 0);
+    return () => window.clearTimeout(timer);
+  }, [query, load]);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    const wasOnline = wasOnlineRef.current;
+    wasOnlineRef.current = online;
+    if (online && !wasOnline) void load(query);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
+
+  const songs = useMemo(
+    () =>
+      tracks.map((track) =>
+        trackToSong(
+          track,
+          remoteSongs.find((song) => song.id === audiusSongId(track.id))?.isFavorite ?? false
+        )
+      ),
+    [tracks, remoteSongs]
+  );
+
+  const favorites = useMemo(
+    () => new Set(remoteSongs.filter((song) => song.isFavorite).map((song) => song.id)),
+    [remoteSongs]
+  );
+
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-[32px] font-bold tracking-tight text-white">Online</h1>
+        <a
+          href="https://audius.co"
+          target="_blank"
+          rel="noreferrer noopener"
+          className="flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-1.5 text-[11px] font-semibold text-[#A1A1AA] hover:bg-white/5"
+        >
+          Powered by Audius
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor">
+            <path d="M14 3v5h5v2h-5v6a3 3 0 0 1-3 3H9v-2h2a1 1 0 0 0 1-1V3z" />
+          </svg>
+        </a>
+      </div>
+      <p className="mt-1 text-[13px] text-[#A1A1AA]">
+        Search and stream music shared by artists on Audius. Playlists you build stay on this device.
+      </p>
+
+      {!online ? (
+        <div className="mt-4 rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-3 text-[13px] text-white/85">
+          You are offline. Local music keeps working — online search and streaming resume automatically once the
+          connection is back.
+        </div>
+      ) : null}
+
+      <div className="relative mt-4">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search Audius for tracks, artists or moods"
+          className="w-full rounded-2xl border border-white/5 bg-[#12121A] px-4 py-3 pr-10 text-sm text-white outline-none placeholder:text-[#A1A1AA] focus:border-[var(--accent)]/60"
+        />
+        {query ? (
+          <button
+            onClick={() => setQuery("")}
+            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#A1A1AA] hover:bg-white/10"
+            aria-label="Clear search"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+              <path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 5.7 18.3 4.3 16.9 10.6 10.6 4.3 4.3 5.7 2.9 12 9.2l4.9-4.9z" />
+            </svg>
+          </button>
+        ) : null}
+      </div>
+
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          onClick={() => void load(query)}
+          disabled={loading}
+          className="rounded-xl bg-[var(--accent)] px-3.5 py-2 text-[13px] font-semibold text-white disabled:opacity-60"
+        >
+          {loading ? "Searching…" : "Search"}
+        </button>
+        {songs.length ? (
+          <>
+            <button
+              onClick={() => playSongs(songs)}
+              className="rounded-xl bg-[#12121A] px-3.5 py-2 text-[13px] font-semibold text-white"
+            >
+              Play all
+            </button>
+            <button
+              onClick={() => playShuffled(songs)}
+              className="rounded-xl bg-[#12121A] px-3.5 py-2 text-[13px] font-semibold text-white"
+            >
+              Shuffle
+            </button>
+          </>
+        ) : null}
+        <span className="ml-auto text-[12px] text-[#A1A1AA]">
+          {loading ? "Loading…" : error ? "Unavailable" : `${tracks.length} result${tracks.length === 1 ? "" : "s"}`}
+        </span>
+      </div>
+
+      {error ? (
+        <div className="mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-200">
+          {error}
+        </div>
+      ) : null}
+
+      {loading && tracks.length === 0 ? (
+        <div className="mt-4 space-y-2">
+          {[0, 1, 2, 3].map((row) => (
+            <div key={row} className="flex animate-pulse items-center gap-3 rounded-2xl bg-[#12121A] p-3">
+              <div className="h-12 w-12 rounded-xl bg-white/5" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3 w-2/5 rounded bg-white/8" />
+                <div className="h-3 w-1/4 rounded bg-white/5" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {!loading && !error && tracks.length === 0 ? (
+        <div className="mt-6">
+          <EmptyState
+            title={query ? "No online matches" : "Nothing to show yet"}
+            message={
+              query
+                ? "Audius could not find tracks for that search. Try a different title, artist or mood."
+                : "Trending tracks from Audius will appear here once the catalogue loads."
+            }
+          />
+        </div>
+      ) : null}
+
+      {tracks.length ? (
+        <div className="mt-3 space-y-0.5">
+          {tracks.map((track, index) => {
+            const song = songs[index];
+            return (
+              <div key={track.id} className="flex items-center gap-1">
+                <div className="min-w-0 flex-1">
+                  <SongRow
+                    title={track.title}
+                    subtitle={[track.artist, track.genre, track.mood].filter(Boolean).join(" • ")}
+                    artwork={track.artworkUrl}
+                    artworkUrls={track.artworkUrls}
+                    favorite={favorites.has(audiusSongId(track.id))}
+                    onFavorite={() => toggleFavorite(audiusSongId(track.id))}
+                    onPlay={() => playSongs(songs, index)}
+                  />
+                </div>
+                <button
+                  onClick={() => addToQueue([song])}
+                  className="rounded-full p-2 text-[#A1A1AA] hover:bg-white/10"
+                  aria-label={`Add ${track.title} to queue`}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <path d="M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm13.5-9L21 8.2V4l-1.5.6z" />
+                  </svg>
+                </button>
+                <button
+                  onClick={() => playNext([song])}
+                  className="rounded-full p-2 text-[#A1A1AA] hover:bg-white/10"
+                  aria-label={`Play ${track.title} next`}
+                >
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <path d="M6 6l9 6-9 6zm11 0h2v12h-2z" />
+                  </svg>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <p className="mt-8 text-center text-[11px] leading-relaxed text-[#A1A1AA]/80">
+        Music on this screen is streamed from Audius and belongs to the artists who shared it.
+        <br />
+        <a
+          href="https://audius.co"
+          target="_blank"
+          rel="noreferrer noopener"
+          className="font-semibold text-[var(--accent)] hover:underline"
+        >
+          Discover more on audius.co
+        </a>
+      </p>
+    </div>
+  );
+}
+
 export function PlaylistsScreen({ onOpen }: { onOpen: (id: string) => void }) {
   const { playlists, createPlaylist } = useLALusic();
   const [creating, setCreating] = useState(false);
@@ -441,7 +693,7 @@ export function PlaylistDetailScreen({
 }) {
   const {
     playlists,
-    songs,
+    allSongs,
     playSongs,
     playShuffled,
     removeFromPlaylist,
@@ -454,8 +706,9 @@ export function PlaylistDetailScreen({
   const playlist = playlists.find((item) => item.id === playlistId);
   const [renaming, setRenaming] = useState(false);
   const playlistSongs = useMemo(
-    () => (playlist?.songIds ?? []).map((id) => songs.find((song) => song.id === id)).filter(Boolean) as typeof songs,
-    [playlist?.songIds, songs]
+    () =>
+      (playlist?.songIds ?? []).map((id) => allSongs.find((song) => song.id === id)).filter(Boolean) as typeof allSongs,
+    [playlist?.songIds, allSongs]
   );
 
   if (!playlist) {
@@ -567,24 +820,24 @@ export function PlaylistDetailScreen({
 }
 
 export function FavoritesScreen() {
-  const { songs, playSongs, playShuffled, toggleFavorite } = useLALusic();
+  const { allSongs, playSongs, playShuffled, toggleFavorite } = useLALusic();
   const [query, setQuery] = useState("");
   const favorites = useMemo(
     () =>
-      songs
+      allSongs
         .filter((song) => song.isFavorite)
         .filter((song) =>
           query.trim()
             ? `${song.title} ${song.artist}`.toLowerCase().includes(query.trim().toLowerCase())
             : true
         ),
-    [songs, query]
+    [allSongs, query]
   );
 
   return (
     <div>
       <h1 className="text-[32px] font-bold tracking-tight text-white">Favourites</h1>
-      {songs.some((song) => song.isFavorite) ? (
+      {allSongs.some((song) => song.isFavorite) ? (
         <>
           <input
             value={query}
@@ -729,7 +982,19 @@ export function SettingsScreen() {
         <p className="text-[13px] font-semibold text-white">Version 1.0.0 • Offline-first music player</p>
         <p className="mt-1 text-[13px] text-[#A1A1AA]">
           This web build is the PWA prototype of the native Android application (Kotlin + Jetpack Compose + Media3),
-          which lives in the <code className="text-white/80">/android</code> folder of this repository. Audio never leaves your device.
+          which lives in the <code className="text-white/80">/android</code> folder of this repository. Imported audio never
+          leaves your device.
+        </p>
+        <p className="mt-2 text-[13px] text-[#A1A1AA]">
+          The Online tab streams music from Audius through a same-origin proxy. Audio is never downloaded to persistent
+          storage — only track metadata (title, artist, artwork URL) is kept locally.
+        </p>
+        <p className="mt-2 text-[12px] text-[#A1A1AA]/80">
+          Online catalogue powered by{" "}
+          <a href="https://audius.co" target="_blank" rel="noreferrer noopener" className="font-semibold text-[var(--accent)] hover:underline">
+            Audius
+          </a>
+          . All tracks remain the property of the artists who shared them.
         </p>
         <button
           onClick={resetSettings}

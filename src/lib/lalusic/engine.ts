@@ -26,6 +26,8 @@ export class AudioEngine {
   private gain: GainNode | null = null;
   private events: EngineEvents = {};
   private raf: number | null = null;
+  private destroyed = false;
+  private pendingSrc = "";
 
   constructor(events: EngineEvents = {}) {
     this.events = events;
@@ -35,7 +37,17 @@ export class AudioEngine {
 
     this.audio.addEventListener("ended", () => this.events.onEnded?.());
     this.audio.addEventListener("error", () => {
-      this.events.onError?.("This audio file could not be decoded.");
+      if (this.destroyed) return;
+      // A load that was replaced by a newer source also fires `error`; ignore those.
+      if (this.pendingSrc && this.audio.currentSrc !== this.pendingSrc) return;
+      const code = this.audio.error?.code;
+      const message =
+        code === MediaError.MEDIA_ERR_NETWORK
+          ? "This track could not be streamed. Check your connection and try again."
+          : code === MediaError.MEDIA_ERR_DECODE
+            ? "This track could not be decoded."
+            : "This track could not be played.";
+      this.events.onError?.(message);
     });
     this.audio.addEventListener("loadedmetadata", () => {
       if (Number.isFinite(this.audio.duration)) this.events.onLoaded?.(this.audio.duration);
@@ -92,8 +104,10 @@ export class AudioEngine {
 
   async load(url: string, startAt = 0) {
     this.ensureGraph();
-    if (this.audio.src !== url) {
-      this.audio.src = url;
+    const next = new URL(url, window.location.href).toString();
+    if (this.audio.src !== next) {
+      this.pendingSrc = next;
+      this.audio.src = next;
       this.audio.load();
     }
     if (startAt > 0) {
@@ -168,9 +182,11 @@ export class AudioEngine {
   }
 
   destroy() {
+    this.destroyed = true;
     this.stopTicker();
     this.audio.pause();
-    this.audio.src = "";
+    this.audio.removeAttribute("src");
+    this.audio.load();
     this.ctx?.close();
   }
 

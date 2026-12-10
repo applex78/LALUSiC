@@ -121,3 +121,4 @@ $RECYCLE.BIN/
 /android/.gradle
 /android/build
 /android/app/build
+.playwright-mcp/

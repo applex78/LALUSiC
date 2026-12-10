@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export function Artwork({
   url,
+  urls,
   title,
   size = 56,
   radius = 14,
@@ -12,30 +13,33 @@ export function Artwork({
   className = "",
 }: {
   url?: string | null;
+  urls?: string[] | null;
   title?: string;
   size?: number;
   radius?: number;
   glow?: boolean;
   className?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const candidates = urls && urls.length ? urls : url ? [url] : [];
+  const [index, setIndex] = useState(0);
   const style: React.CSSProperties = {
     width: size,
     height: size,
     borderRadius: radius,
   };
+  const current = candidates[index];
   return (
     <div
       className={`relative shrink-0 overflow-hidden bg-gradient-to-br from-[var(--accent)] to-[#7C3AED] ${glow ? "shadow-[0_10px_40px_-8px_var(--accent)]" : ""} ${className}`}
       style={style}
     >
-      {url && !failed ? (
+      {current ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={url}
+          src={current}
           alt={title ?? "Album artwork"}
           className="h-full w-full object-cover"
-          onError={() => setFailed(true)}
+          onError={() => setIndex((value) => value + 1)}
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center text-white/90">
@@ -52,6 +56,7 @@ export function SongRow({
   title,
   subtitle,
   artwork,
+  artworkUrls,
   onPlay,
   onFavorite,
   favorite,
@@ -62,6 +67,7 @@ export function SongRow({
   title: string;
   subtitle: string;
   artwork?: string | null;
+  artworkUrls?: string[] | null;
   onPlay: () => void;
   onFavorite?: () => void;
   favorite?: boolean;
@@ -72,7 +78,7 @@ export function SongRow({
   return (
     <div className="group flex w-full items-center gap-3 rounded-2xl px-3 py-2 transition hover:bg-white/5">
       <button onClick={onPlay} className="relative shrink-0" aria-label={`Play ${title}`}>
-        <Artwork url={artwork} title={title} size={48} radius={12} />
+        <Artwork url={artwork} urls={artworkUrls} title={title} size={48} radius={12} />
         {active && playing ? (
           <span className="absolute inset-0 flex items-center justify-center rounded-[12px] bg-black/45">
             <span className="flex items-end gap-[3px]">

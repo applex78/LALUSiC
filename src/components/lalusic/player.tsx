@@ -18,8 +18,8 @@ function formatTime(seconds: number) {
 }
 
 export function MiniPlayer({ onExpand }: { onExpand: () => void }) {
-  const { songs, currentSongId, isPlaying, togglePlay, next, previous, toggleFavorite, position, duration } = useLALusic();
-  const song = songs.find((item) => item.id === currentSongId);
+  const { allSongs, currentSongId, isPlaying, togglePlay, next, previous, toggleFavorite, position, duration } = useLALusic();
+  const song = allSongs.find((item) => item.id === currentSongId);
   if (!song) return null;
 
   return (
@@ -32,7 +32,7 @@ export function MiniPlayer({ onExpand }: { onExpand: () => void }) {
       </div>
       <div className="flex items-center gap-3 px-3 py-2">
         <button onClick={onExpand} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-          <Artwork url={song.artworkUrl} title={song.title} size={44} radius={12} />
+          <Artwork url={song.artworkUrl} urls={song.artworkUrls} title={song.title} size={44} radius={12} />
           <span className="min-w-0">
             <span className="block truncate text-[14px] font-semibold text-white">{song.title}</span>
             <span className="block truncate text-[12px] text-[#A1A1AA]">{song.artist}</span>
@@ -71,7 +71,7 @@ export function MiniPlayer({ onExpand }: { onExpand: () => void }) {
 
 export function NowPlaying({ onClose }: { onClose: () => void }) {
   const {
-    songs,
+    allSongs,
     currentSongId,
     isPlaying,
     togglePlay,
@@ -101,13 +101,14 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
     playNext,
   } = useLALusic();
 
-  const song = songs.find((item) => item.id === currentSongId);
+  const song = allSongs.find((item) => item.id === currentSongId);
   const [expanded, setExpanded] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
   const [showEq, setShowEq] = useState(false);
   const [showSpeed, setShowSpeed] = useState(false);
   const [showSleep, setShowSleep] = useState(false);
   const [dragging, setDragging] = useState<number | null>(null);
+  const draggingRef = useRef<number | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
 
   const effectiveDuration = duration || song?.duration || 0;
@@ -117,12 +118,14 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
     if (!barRef.current) return;
     const rect = barRef.current.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    setDragging(ratio * effectiveDuration);
+    const target = ratio * effectiveDuration;
+    draggingRef.current = target;
+    setDragging(target);
   };
 
   const queueSongs = useMemo(
-    () => queue.map((id) => songs.find((item) => item.id === id)).filter(Boolean) as typeof songs,
-    [queue, songs]
+    () => queue.map((id) => allSongs.find((item) => item.id === id)).filter(Boolean) as typeof allSongs,
+    [queue, allSongs]
   );
 
   if (!song) {
@@ -156,7 +159,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
           onClick={() => setExpanded((value) => !value)}
           className={`mx-auto my-4 block transition-all ${expanded ? "w-full" : "w-[min(78vw,320px)]"}`}
         >
-          <Artwork url={song.artworkUrl} title={song.title} size={320} radius={28} glow className="aspect-square w-full" />
+          <Artwork url={song.artworkUrl} urls={song.artworkUrls} title={song.title} size={320} radius={28} glow className="aspect-square w-full" />
         </button>
 
         <div className="mt-4">
@@ -167,14 +170,24 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
 
         <div
           ref={barRef}
-          onClick={(event) => seekFromEvent(event.clientX)}
+          onClick={(event) => {
+            seekFromEvent(event.clientX);
+            const target = draggingRef.current;
+            if (target !== null) {
+              seek(target);
+              draggingRef.current = null;
+              setDragging(null);
+            }
+          }}
           onMouseDown={(event) => {
             seekFromEvent(event.clientX);
             const move = (moveEvent: MouseEvent) => seekFromEvent(moveEvent.clientX);
             const up = () => {
               window.removeEventListener("mousemove", move);
               window.removeEventListener("mouseup", up);
-              if (dragging !== null) seek(dragging);
+              const target = draggingRef.current;
+              if (target !== null) seek(target);
+              draggingRef.current = null;
               setDragging(null);
             };
             window.addEventListener("mousemove", move);
@@ -290,7 +303,7 @@ export function NowPlaying({ onClose }: { onClose: () => void }) {
           {queueSongs.map((item, index) => (
             <div key={item.id} className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-white/5">
               <span className="w-5 text-center text-xs text-[#A1A1AA]">{index + 1}</span>
-              <Artwork url={item.artworkUrl} title={item.title} size={38} radius={10} />
+              <Artwork url={item.artworkUrl} urls={item.artworkUrls} title={item.title} size={38} radius={10} />
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-[13px] ${index === queueIndex ? "text-[var(--accent)]" : "text-white"}`}>
                   {item.title}

@@ -1,5 +1,5 @@
 const DB_NAME = "lalusic";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORES = {
   songs: "songs",
@@ -7,6 +7,7 @@ export const STORES = {
   history: "history",
   settings: "settings",
   blobs: "blobs",
+  audius: "audiusSongs",
 } as const;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -35,6 +36,9 @@ function openDb(): Promise<IDBDatabase> {
         }
         if (!db.objectStoreNames.contains(STORES.blobs)) {
           db.createObjectStore(STORES.blobs);
+        }
+        if (!db.objectStoreNames.contains(STORES.audius)) {
+          db.createObjectStore(STORES.audius, { keyPath: "id" });
         }
       };
       request.onsuccess = () => resolve(request.result);

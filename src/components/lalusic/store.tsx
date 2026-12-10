@@ -13,6 +13,7 @@ import {
 import { AudioEngine, EQ_PRESETS } from "@/lib/lalusic/engine";
 import { idb, STORES } from "@/lib/lalusic/idb";
 import { parseFileName, parseMetadata } from "@/lib/lalusic/metadata";
+import { audiusSongId, trackToSong, type AudiusTrack } from "@/lib/lalusic/audius";
 import {
   DEFAULT_SETTINGS,
   type HistoryEntry,
@@ -27,6 +28,8 @@ type ImportResult = { added: number; skipped: number };
 type LALusicContextValue = {
   ready: boolean;
   songs: Song[];
+  remoteSongs: Song[];
+  allSongs: Song[];
   playlists: Playlist[];
   history: HistoryEntry[];
   settings: Settings;
@@ -38,6 +41,8 @@ type LALusicContextValue = {
   duration: number;
   search: string;
   setSearch: (value: string) => void;
+  playbackError: string | null;
+  clearPlaybackError: () => void;
   importFiles: (files: File[]) => Promise<ImportResult>;
   removeSong: (id: string) => Promise<void>;
   toggleFavorite: (id: string) => Promise<void>;
@@ -51,6 +56,7 @@ type LALusicContextValue = {
   playSongs: (songs: Song[], index?: number) => void;
   playShuffled: (songs: Song[]) => void;
   playSong: (song: Song) => void;
+  registerOnlineSongs: (tracks: AudiusTrack[]) => Song[];
   togglePlay: () => void;
   next: () => void;
   previous: () => void;
@@ -86,9 +92,12 @@ export function useLALusic() {
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
+const MAX_ONLINE_METADATA = 200;
+
 export function LALusicProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [songs, setSongs] = useState<Song[]>([]);
+  const [remoteSongs, setRemoteSongs] = useState<Song[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -99,10 +108,12 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [search, setSearch] = useState("");
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [sleepTimer, setSleepTimerState] = useState(0);
 
   const urlCache = useRef(new Map<string, string>());
   const songsRef = useRef<Song[]>([]);
+  const remoteSongsRef = useRef<Song[]>([]);
   const queueRef = useRef<string[]>([]);
   const queueIndexRef = useRef(-1);
   const currentRef = useRef<string | null>(null);
@@ -116,6 +127,9 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     songsRef.current = songs;
   }, [songs]);
+  useEffect(() => {
+    remoteSongsRef.current = remoteSongs;
+  }, [remoteSongs]);
   useEffect(() => {
     queueRef.current = queue;
     queueIndexRef.current = queueIndex;
@@ -134,25 +148,38 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
     return url;
   }, []);
 
+  const allSongs = useMemo(() => [...songs, ...remoteSongs], [songs, remoteSongs]);
+
+  const findSong = useCallback((id: string) => {
+    return songsRef.current.find((item) => item.id === id) ?? remoteSongsRef.current.find((item) => item.id === id);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [storedSongs, storedPlaylists, storedHistory, storedSettings] = await Promise.all([
+        const [storedSongs, storedPlaylists, storedHistory, storedSettings, storedRemote] = await Promise.all([
           idb.getAll<Song>(STORES.songs),
           idb.getAll<Playlist>(STORES.playlists),
           idb.getAll<HistoryEntry>(STORES.history),
           idb.get<Settings>(STORES.settings, "settings"),
+          idb.getAll<Song>(STORES.audius),
         ]);
         if (cancelled) return;
         const hydrated = storedSongs.map((song) => ({
           ...song,
-          artworkUrl: song.artwork ? URL.createObjectURL(song.artwork) : undefined,
+          artworkUrl: song.artwork ? URL.createObjectURL(song.artwork) : song.artworkUrl,
         }));
         hydrated.forEach((song) => {
           if (song.artworkUrl) urlCache.current.set(song.id, song.artworkUrl);
         });
         setSongs(hydrated);
+        setRemoteSongs(
+          storedRemote.map((song) => ({
+            ...song,
+            streamUrl: song.audiusId ? `/api/audius/stream/${song.audiusId}` : song.streamUrl,
+          }))
+        );
         setPlaylists(storedPlaylists);
         setHistory(storedHistory.sort((a, b) => b.playedAt - a.playedAt));
         if (storedSettings) setSettings({ ...DEFAULT_SETTINGS, ...storedSettings });
@@ -179,7 +206,7 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
       onLoaded: (value) => setDuration(value),
       onError: (message) => {
         setIsPlaying(false);
-        console.warn(message);
+        setPlaybackError(message);
       },
       onEnded: () => {
         setIsPlaying(false);
@@ -211,12 +238,17 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
       const list = queueRef.current;
       const songId = list[index];
       if (!songId) return;
-      const song = songsRef.current.find((item) => item.id === songId);
+      const song = findSong(songId);
       if (!song) return;
 
-      const blob = await idb.get<Blob>(STORES.blobs, song.id);
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
+      let url: string;
+      if (song.source === "audius") {
+        url = song.streamUrl ?? `/api/audius/stream/${song.audiusId ?? ""}`;
+      } else {
+        const blob = await idb.get<Blob>(STORES.blobs, song.id);
+        if (!blob) return;
+        url = URL.createObjectURL(blob);
+      }
 
       setQueueIndex(index);
       queueIndexRef.current = index;
@@ -231,15 +263,12 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
       const entry: HistoryEntry = { id: uid(), songId: song.id, playedAt: Date.now() };
       setHistory((prev) => [entry, ...prev].slice(0, 200));
       void idb.put(STORES.history, entry);
-      setSongs((prev) =>
-        prev.map((item) =>
-          item.id === song.id
-            ? { ...item, playCount: item.playCount + 1, lastPlayedAt: entry.playedAt }
-            : item
-        )
-      );
+      const bump = (item: Song) =>
+        item.id === song.id ? { ...item, playCount: item.playCount + 1, lastPlayedAt: entry.playedAt } : item;
+      setSongs((prev) => prev.map(bump));
+      setRemoteSongs((prev) => prev.map(bump));
     },
-    [engine]
+    [engine, findSong]
   );
 
   useEffect(() => {
@@ -275,6 +304,40 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
     },
     [playSongs]
   );
+
+  const registerOnlineSongs = useCallback((tracks: AudiusTrack[]) => {
+    const merged = new Map<string, Song>();
+    remoteSongsRef.current.forEach((song) => merged.set(song.id, song));
+
+    tracks.forEach((track) => {
+      const id = audiusSongId(track.id);
+      const existing = merged.get(id);
+      const song = trackToSong(track, existing?.isFavorite ?? false);
+      merged.set(id, song);
+      void idb.put(STORES.audius, song);
+    });
+
+    const next = Array.from(merged.values());
+    remoteSongsRef.current = next;
+    setRemoteSongs(next);
+
+    // Keep the metadata store bounded: favourites are never pruned.
+    const prunable = next.filter((song) => !song.isFavorite);
+    if (prunable.length > MAX_ONLINE_METADATA) {
+      const excess = prunable
+        .slice()
+        .sort((a, b) => a.dateAdded - b.dateAdded)
+        .slice(0, prunable.length - MAX_ONLINE_METADATA);
+      excess.forEach((song) => void idb.delete(STORES.audius, song.id));
+      const kept = next.filter((song) => !excess.includes(song));
+      remoteSongsRef.current = kept;
+      setRemoteSongs(kept);
+    }
+
+    return tracks
+      .map((track) => next.find((song) => song.id === audiusSongId(track.id)))
+      .filter((song): song is Song => Boolean(song));
+  }, []);
 
   const togglePlay = useCallback(() => {
     if (!currentRef.current) return;
@@ -438,8 +501,16 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
   );
 
   const removeSong = useCallback(async (id: string) => {
-    await idb.delete(STORES.songs, id);
-    await idb.delete(STORES.blobs, id);
+    const song = findSong(id);
+    const isRemote = song?.source === "audius";
+    if (isRemote) {
+      await idb.delete(STORES.audius, id);
+      remoteSongsRef.current = remoteSongsRef.current.filter((item) => item.id !== id);
+      setRemoteSongs((prev) => prev.filter((item) => item.id !== id));
+    } else {
+      await idb.delete(STORES.songs, id);
+      await idb.delete(STORES.blobs, id);
+    }
     const url = urlCache.current.get(id);
     if (url) {
       URL.revokeObjectURL(url);
@@ -447,15 +518,21 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
     }
     setSongs((prev) => prev.filter((song) => song.id !== id));
     setQueue((prev) => prev.filter((songId) => songId !== id));
-  }, []);
+  }, [findSong]);
 
   const toggleFavorite = useCallback(async (id: string) => {
-    const song = songsRef.current.find((item) => item.id === id);
+    const song = findSong(id);
     if (!song) return;
     const next = { ...song, isFavorite: !song.isFavorite };
+    if (song.source === "audius") {
+      await idb.put(STORES.audius, next);
+      remoteSongsRef.current = remoteSongsRef.current.map((item) => (item.id === id ? next : item));
+      setRemoteSongs((prev) => prev.map((item) => (item.id === id ? next : item)));
+      return;
+    }
     await idb.put(STORES.songs, { ...next, artworkUrl: undefined });
     setSongs((prev) => prev.map((item) => (item.id === id ? next : item)));
-  }, []);
+  }, [findSong]);
 
   const createPlaylist = useCallback(
     (name: string) => {
@@ -614,6 +691,8 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timeout);
   }, [sleepTimer, engine, setSleepTimer]);
 
+  const clearPlaybackError = useCallback(() => setPlaybackError(null), []);
+
   const clearHistory = useCallback(async () => {
     await idb.clear(STORES.history);
     setHistory([]);
@@ -625,7 +704,7 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    const song = songs.find((item) => item.id === currentSongId);
+    const song = allSongs.find((item) => item.id === currentSongId);
     if (!song) return;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: song.title,
@@ -633,7 +712,7 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
       album: song.album,
       artwork: song.artworkUrl ? [{ src: song.artworkUrl, sizes: "512x512" }] : [],
     });
-  }, [currentSongId, songs]);
+  }, [currentSongId, allSongs]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
@@ -652,6 +731,8 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
   const value: LALusicContextValue = {
     ready,
     songs,
+    remoteSongs,
+    allSongs,
     playlists,
     history,
     settings,
@@ -663,6 +744,8 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
     duration,
     search,
     setSearch,
+    playbackError,
+    clearPlaybackError,
     importFiles,
     removeSong,
     toggleFavorite,
@@ -676,6 +759,7 @@ export function LALusicProvider({ children }: { children: ReactNode }) {
     playSongs,
     playShuffled,
     playSong,
+    registerOnlineSongs,
     togglePlay,
     next,
     previous,

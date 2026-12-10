@@ -7,7 +7,9 @@ MP3, M4A, AAC, FLAC, WAV and OGG — with a premium dark interface, background p
 notification and lock-screen controls, playlists, favourites, a live queue, instant search,
 a sleep timer and system audio effects.
 
-Nothing is uploaded. No account is required. No internet permission is used.
+Nothing is uploaded. No account is required. The Android app uses no internet permission at all.
+The web prototype additionally offers an optional online catalogue powered by Audius — see
+[Web PWA prototype](#web-pwa-prototype-secondary).
 
 ---
 
@@ -75,6 +77,34 @@ bun run dev      # http://localhost:4000
   sleep timer, Web Audio equalizer with presets, bass boost and virtualizer.
 * Everything persists in IndexedDB; the app shell is cached by a service worker for offline use.
 * OS media controls (lock screen, keyboard media keys) via the Media Session API.
+
+### Online catalogue (Audius)
+
+The **Online** tab adds streaming search on top of the local library. It is powered by the public
+[Audius](https://audius.co) API — no account, key or paid service is required.
+
+| Route                        | Purpose                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `GET /api/audius/search`     | Server-side search. Normalises results to `id, title, artist, artwork, duration, genre, mood, streamUrl`. |
+| `GET /api/audius/trending`   | Trending tracks, used as the default Online view.                          |
+| `GET /api/audius/stream/:id` | Same-origin streaming proxy. Follows the Audius redirect and passes `Range` requests through as `206 Partial Content`, so scrubbing works. |
+
+Design notes:
+
+* **Audio is always proxied.** The engine feeds the media element into a Web Audio graph
+  (`createMediaElementSource`), which requires a CORS-clean source. Routing audio through the
+  same-origin proxy guarantees that the equalizer, bass boost and virtualizer keep working for
+  online tracks, and keeps the browser from talking to arbitrary creator nodes directly.
+* **No remote audio is persisted.** Only track metadata (title, artist, artwork URL, stream path)
+  is written to IndexedDB, in a dedicated `audiusSongs` store. Local files keep using the `blobs`
+  store exactly as before. The service worker explicitly skips `/api/*`, so streamed audio is never
+  cached either.
+* **Attribution.** Audius requires credit: the Online header carries a "Powered by Audius" link to
+  `audius.co`, the footer repeats it, and Settings → About states that the online catalogue is
+  powered by Audius and that tracks remain the property of the artists who shared them.
+* The Android app in `android/` is **unchanged** and remains fully offline — it declares no
+  `INTERNET` permission.
+
 
 ---
 
